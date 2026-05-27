@@ -47,7 +47,7 @@ export default function LegRow({ index, data, onChange, onRemove, showRemove }: 
           <Input
             value={data.arr}
             onChange={e => set('arr', e.target.value.toUpperCase())}
-            placeholder="KJFK"
+            placeholder="KDEN"
             maxLength={4}
             className="w-[68px] uppercase text-sm h-8"
           />
