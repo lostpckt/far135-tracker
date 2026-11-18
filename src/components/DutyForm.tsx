@@ -5,7 +5,7 @@ import { Label } from '@/components/ui/label'
 import LegRow, { type LegData, type LegField } from '@/components/LegRow'
 import { SectionLabel, TzSelect, CrewToggle, DateTimeInput, FieldError } from '@/components/FormHelpers'
 import { uid, ms, parseHobbs, fmtHobbs, fmtHrs, legTenths, compute, overlappingDuty, flightExceedsDuty, hobbsConflict, hobbsConflictMsg } from '@/lib/calculations'
-import { localToUtcIso, localTimeHint } from '@/lib/timezone'
+import { localToUtcIso, localTimeHint, fmtLocalDT } from '@/lib/timezone'
 import { useFieldError } from '@/lib/useFieldError'
 import { emptyLeg } from '@/lib/legs'
 import type { Entry } from '@/types/entry'
@@ -37,6 +37,8 @@ interface Props {
   onClear?: () => void                        // add mode: "Clear form"
   onCancel?: () => void                       // edit mode
 }
+
+const LONG_DUTY_HRS = 14
 
 function UtcPreview({ dateStr, timeStr, tz }: { dateStr: string; timeStr: string; tz: string }) {
   const hint = localTimeHint(dateStr, timeStr, tz)
@@ -70,6 +72,8 @@ export default function DutyForm({ initial, entries, tz, editing, mixed = {}, on
   const [relTz, setRelTz]           = useState(initial.relTz)
   const [reason, setReason]         = useState(initial.reason ?? '')
   const [legs, setLegs]             = useState<LegData[]>(() => initial.legs.map(l => ({ ...l, key: l.key ?? uid() })))
+  // Show|Release the user has confirmed for a duty entry over 14 h (sanity check, added 2026-11-17).
+  const [longOk, setLongOk]         = useState('')
 
   const values = [tailNumber, entity, crew, showDate, showTime, relDate, relTime, showTz, relTz, reason, legs]
   const err = useFieldError(values)
@@ -123,7 +127,18 @@ export default function DutyForm({ initial, entries, tz, editing, mixed = {}, on
   }, [entries, editIds, ...values])
   const showReason = excess > 0 || !!reason.trim()
 
-  function submit() {
+  // A duty entry over 14 h, Part 91 or 135, is more likely a typo in a date than a real duty,
+  // so it's saved only once the user confirms the times. Editing a duty without changing its
+  // Show or Release doesn't ask again.
+  const longKey = `${show}|${release}`
+  function needsLongCheck(): boolean {
+    const span = ((ms(release) ?? 0) - (ms(show) ?? 0)) / 3_600_000
+    if (span <= LONG_DUTY_HRS || longOk === longKey) return false
+    const first = editing?.[0]
+    return !(first && ms(first.showTime) === ms(show) && ms(first.releaseTime) === ms(release))
+  }
+
+  function submit(confirmedKey?: string) {
 
     if (!tailNumber.trim() && !keepTail) return err.fail('Aircraft tail number is required.', 'tail')
     if (!entity.trim() && !keepEntity)   return err.fail('Entity is required.', 'entity')
@@ -137,6 +152,12 @@ export default function DutyForm({ initial, entries, tz, editing, mixed = {}, on
     if ((ms(release) ?? 0) <= (ms(show) ?? 0)) return err.fail('Release Time must be after Show Time.', 'release')
     if (overlappingDuty(entries, show, release, editIds)) {
       return err.fail('This duty period overlaps another logged duty period. Check the Show and Release times.', 'show')
+    }
+    if (confirmedKey !== longKey && needsLongCheck()) {
+      const span = ((ms(release) ?? 0) - (ms(show) ?? 0)) / 3_600_000
+      return err.fail(
+        `This duty entry is ${fmtHrs(span)} long, from Show ${fmtLocalDT(show, showTz)} to Release ${fmtLocalDT(release, relTz)}. ` +
+        'Check the dates and times.', 'long')
     }
 
     const legFail = (i: number, f: LegField, msg: string) => err.fail(msg, `leg${i}-${f}`)
@@ -271,6 +292,23 @@ export default function DutyForm({ initial, entries, tz, editing, mixed = {}, on
           </div>
         </div>
 
+        {err.at('long') && (
+          <div data-field="long" role="alert" className="flex flex-col gap-2 rounded-lg border border-amber-300 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/40 p-3 -mt-1">
+            <span className="text-xs text-amber-900 dark:text-amber-200">
+              <span className="font-semibold">Over 14 hours.</span> {err.at('long')}
+            </span>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                onClick={() => { setLongOk(longKey); submit(longKey) }}
+                className="bg-amber-600 hover:bg-amber-700 text-white text-sm h-8"
+              >
+                Times are correct — Save
+              </Button>
+              <Button variant="secondary" onClick={err.clear} className="text-sm h-8">Fix times</Button>
+            </div>
+          </div>
+        )}
+
         <SectionLabel>Flight Legs</SectionLabel>
 
         <div className="-mt-2">
@@ -332,7 +370,7 @@ export default function DutyForm({ initial, entries, tz, editing, mixed = {}, on
 
       {editing ? (
         <div className="flex justify-end gap-2 mt-4">
-          <Button onClick={submit} className="bg-green-600 hover:bg-green-700 text-white text-sm h-8">Save Changes</Button>
+          <Button onClick={() => submit()} className="bg-green-600 hover:bg-green-700 text-white text-sm h-8">Save Changes</Button>
           <Button variant="secondary" onClick={onCancel} className="text-sm h-8">Cancel</Button>
         </div>
       ) : (
@@ -344,7 +382,7 @@ export default function DutyForm({ initial, entries, tz, editing, mixed = {}, on
             </button>
           </div>
           <div className="flex flex-wrap gap-2.5 mt-2 items-center">
-            <Button onClick={submit} className="bg-slate-900 dark:bg-blue-600 hover:bg-blue-600 dark:hover:bg-blue-500 text-white text-sm h-8">
+            <Button onClick={() => submit()} className="bg-slate-900 dark:bg-blue-600 hover:bg-blue-600 dark:hover:bg-blue-500 text-white text-sm h-8">
               Add to Flight Log
             </Button>
           </div>

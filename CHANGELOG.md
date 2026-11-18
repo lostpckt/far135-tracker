@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-11-17
+
+### Added
+- **Check on duty entries over 14 hours** — if Show to Release is longer than 14 hours, Part 91 or Part 135, saving stops and a yellow box under the times shows how long the duty is, with its Show and Release spelled out, so a wrong date (say Show 10 Nov, Release 17 Nov) is caught before it lands in your log. Tap **Times are correct — Save** if it's right, or **Fix times** to change them. Change any Show or Release date, time or zone and it asks again. Editing a long duty that's already logged only asks if you change its Show or Release.
+
 ## 2026-11-02
 
 ### Added

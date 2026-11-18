@@ -67,3 +67,51 @@ describe('Exceedance Reason on the duty form', () => {
     expect(screen.getByText('Enter the reason for the exceedance.')).toBeTruthy()
   })
 })
+
+// Sanity check (added 2026-11-17): a duty entry over 14 h, Part 91 or 135, is saved only
+// after the user confirms its Show and Release times.
+describe('Duty entry over 14 hours', () => {
+  const confirm = () => fireEvent.click(screen.getByRole('button', { name: 'Times are correct — Save' }))
+  const part91 = (s: DutyFormState): DutyFormState => ({ ...s, legs: s.legs.map(l => ({ ...l, part91: true })) })
+
+  it('a Part 91 duty a week long asks first, then saves on confirm', () => {
+    const { onSubmit, save } = add(part91(form([1.0, 1.0], { showDate: '2026-11-10', relDate: '2026-11-17' })))
+    save()
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(screen.getByText(/This duty entry is 180h 00m long, from Show 11\/10 07:00Z to Release 11\/17 19:00Z/)).toBeTruthy()
+    confirm()
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+  })
+
+  it('exactly 14 h saves without asking', () => {
+    const { onSubmit, save } = add(form([1.0, 1.0], { showTime: '05:00' }))
+    save()
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+  })
+
+  it('changing the times after confirming asks again', () => {
+    const { onSubmit, save } = add(part91(form([1.0, 1.0], { relDate: '2026-01-06', reason: '' })))
+    save()
+    fireEvent.click(screen.getByRole('button', { name: 'Fix times' }))
+    expect(screen.queryByRole('button', { name: 'Times are correct — Save' })).toBeNull()
+    save()
+    confirm()
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+    // 36 h → 37 h: a new span to confirm.
+    const time = screen.getAllByDisplayValue('19:00')[0]
+    fireEvent.change(time, { target: { value: '20:00' } })
+    save()
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+    expect(screen.getByText(/This duty entry is 37h 00m long/)).toBeTruthy()
+  })
+
+  it('editing a long duty without changing Show or Release does not ask', () => {
+    const legs = duty('2026-01-05T07:00Z', '2026-01-06T07:00Z', [1.0], { part91: true })
+    const onSubmit = vi.fn()
+    const state = part91(form([1.0, 0], { relDate: '2026-01-06', relTime: '07:00' }))
+    render(<DutyForm initial={{ ...state, legs: [{ ...state.legs[0], id: legs[0].id, offHobbs: legs[0].offBlocks, onHobbs: legs[0].onBlocks }] }}
+      entries={legs} tz="UTC" editing={legs} onSubmit={onSubmit} onCancel={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }))
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+  })
+})
