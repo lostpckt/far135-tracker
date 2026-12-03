@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-03
+
+### Added
+- **Invoice note** — under the legs in Add Duty Entry and Edit Duty Entry, tick **Invoice note** to add a billing code (e.g. XYZ) or a short note for your invoice tool. Separate several with commas. While it's ticked, the note is required. Untick it and save to remove the note. The note goes on every leg of the duty and is included in backups, which is where the invoice tool reads it. It isn't compliance data, so it doesn't appear in the Flight Log, the PDF reports or the CSV export. To see a duty's note, open the duty with its pencil.
+
 ## 2026-11-17
 
 ### Added

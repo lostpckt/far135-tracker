@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useId } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Checkbox } from '@/components/ui/checkbox'
 import LegRow, { type LegData, type LegField } from '@/components/LegRow'
 import { SectionLabel, TzSelect, CrewToggle, DateTimeInput, FieldError } from '@/components/FormHelpers'
 import { uid, ms, parseHobbs, fmtHobbs, fmtHrs, legTenths, compute, overlappingDuty, flightExceedsDuty, hobbsConflict, hobbsConflictMsg } from '@/lib/calculations'
@@ -21,6 +22,8 @@ export interface DutyFormState {
   showTz: string
   relTz: string
   reason: string        // exceedance reason, for the whole duty
+  invoiceOn: boolean    // "Invoice note" ticked
+  invoiceNote: string   // for the pilot's invoice tool, for the whole duty; saved only while ticked
   legs: LegData[]
 }
 
@@ -39,6 +42,12 @@ interface Props {
 }
 
 const LONG_DUTY_HRS = 14
+const INVOICE_NOTE_MAX = 200
+
+// The invoice note as saved: one line, trimmed, at most 200 characters.
+function cleanInvoiceNote(s: string): string {
+  return s.replace(/[\r\n]+/g, ' ').trim().slice(0, INVOICE_NOTE_MAX).trim()
+}
 
 function UtcPreview({ dateStr, timeStr, tz }: { dateStr: string; timeStr: string; tz: string }) {
   const hint = localTimeHint(dateStr, timeStr, tz)
@@ -71,15 +80,17 @@ export default function DutyForm({ initial, entries, tz, editing, mixed = {}, on
   const [showTz, setShowTz]         = useState(initial.showTz)
   const [relTz, setRelTz]           = useState(initial.relTz)
   const [reason, setReason]         = useState(initial.reason ?? '')
+  const [invoiceOn, setInvoiceOn]   = useState(initial.invoiceOn ?? false)
+  const [invoiceNote, setInvoiceNote] = useState(initial.invoiceNote ?? '')
   const [legs, setLegs]             = useState<LegData[]>(() => initial.legs.map(l => ({ ...l, key: l.key ?? uid() })))
   // Show|Release the user has confirmed for a duty entry over 14 h (sanity check, added 2026-11-17).
   const [longOk, setLongOk]         = useState('')
 
-  const values = [tailNumber, entity, crew, showDate, showTime, relDate, relTime, showTz, relTz, reason, legs]
+  const values = [tailNumber, entity, crew, showDate, showTime, relDate, relTime, showTz, relTz, reason, invoiceOn, invoiceNote, legs]
   const err = useFieldError(values)
 
   useEffect(() => {
-    onChange?.({ tailNumber, entity, crew, showDate, showTime, relDate, relTime, showTz, relTz, reason, legs })
+    onChange?.({ tailNumber, entity, crew, showDate, showTime, relDate, relTime, showTz, relTz, reason, invoiceOn, invoiceNote, legs })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, values)
 
@@ -96,10 +107,11 @@ export default function DutyForm({ initial, entries, tz, editing, mixed = {}, on
   // The duty as it would be saved. Edited legs keep everything not on this form (id, pilot, legacy fields).
   function buildLegs(show: string, release: string): Entry[] {
     const first = editing?.[0]
+    const note  = invoiceOn ? cleanInvoiceNote(invoiceNote) : ''
     return legs.map(leg => {
       const base = leg.id ? editing?.find(e => e.id === leg.id) : undefined
       const own  = base ?? first
-      return {
+      const out: Entry = {
         ...(base ?? { id: uid(), pilot: first?.pilot ?? '', restStart: '', restEnd: '', restDay: false }),
         crew,
         tailNumber: keepTail   ? own?.tailNumber : tailNumber.trim() || undefined,
@@ -109,6 +121,10 @@ export default function DutyForm({ initial, entries, tz, editing, mixed = {}, on
         offBlocks: fmtHobbs(leg.offHobbs), onBlocks: fmtHobbs(leg.onHobbs),
         reason: reason.trim(), part91: leg.part91,
       }
+      // No note: leave the field out altogether (an edited leg may have had one).
+      if (note) out.invoiceNote = note
+      else delete out.invoiceNote
+      return out
     })
   }
 
@@ -189,6 +205,9 @@ export default function DutyForm({ initial, entries, tz, editing, mixed = {}, on
     }
     if (excess > 0 && !reason.trim()) {
       return err.fail('Enter the reason for the exceedance.', 'reason')
+    }
+    if (invoiceOn && !cleanInvoiceNote(invoiceNote)) {
+      return err.fail('Enter the invoice note, or untick Invoice note.', 'invoice')
     }
 
     onSubmit(out)
@@ -360,6 +379,35 @@ export default function DutyForm({ initial, entries, tz, editing, mixed = {}, on
             <FieldError msg={err.at('reason')} />
           </div>
         )}
+
+        {/* Not compliance data: only for the pilot's invoice tool, which reads it from backups. */}
+        <div data-field="invoice" className={`flex flex-col gap-1.5 ${invoiceOn ? 'rounded-lg border border-slate-200 dark:border-slate-700 p-3' : ''}`}>
+          <div className="flex items-center gap-2">
+            <Checkbox id={`${id}-invoice-on`} checked={invoiceOn} onCheckedChange={v => setInvoiceOn(!!v)} />
+            <Label htmlFor={`${id}-invoice-on`} className="text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer">
+              Invoice note {invoiceOn && <span className="text-red-500">*</span>}
+            </Label>
+          </div>
+          {invoiceOn && (
+            <>
+              <Input
+                id={`${id}-invoice`}
+                aria-label="Invoice note"
+                value={invoiceNote}
+                onChange={e => setInvoiceNote(e.target.value)}
+                maxLength={INVOICE_NOTE_MAX}
+                placeholder="e.g. XYZ"
+                autoComplete="off"
+                aria-invalid={!!err.at('invoice') || undefined}
+                className="text-sm h-8 bg-background"
+              />
+              <span className="text-[0.68rem] text-slate-400">
+                For the invoice tool: a billing code (e.g. XYZ) or a short note. Separate several with commas.
+              </span>
+              <FieldError msg={err.at('invoice')} />
+            </>
+          )}
+        </div>
       </div>
 
       <datalist id={`${id}-tails`}>{tails.map(t => <option key={t} value={t} />)}</datalist>

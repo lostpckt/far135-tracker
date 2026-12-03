@@ -17,6 +17,9 @@ export interface Entry {
   onBlocks: string      // Hobbs reading in tenths, e.g. "12345.6" (older entries may lack the ".0")
   reason: string
   part91: boolean
+  // Free text for the pilot's invoice tool (billing codes, comma-separated, or a short note),
+  // the same on every leg of a duty. Absent when there's none. The logbook doesn't use it.
+  invoiceNote?: string
   // ── Legacy, no longer used ──────────────────────────────────────────────────
   // Rest is now derived: it runs from a duty period's release to the next duty
   // period's show. These are kept only so older stored data and backups still

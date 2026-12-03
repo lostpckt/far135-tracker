@@ -30,6 +30,9 @@ export default function EditDutyDialog({ legs, entries, tz, onSave, onClose }: P
     showDate: s.d, showTime: s.t, relDate: r.d, relTime: r.t, showTz, relTz,
     // One reason per duty; older entries may have had a different one per leg.
     reason: [...new Set(legs.map(l => l.reason?.trim()).filter(Boolean))].join('; '),
+    // One invoice note per duty, too; should legs ever differ, join them as the invoice tool would split them.
+    invoiceOn:   legs.some(l => l.invoiceNote?.trim()),
+    invoiceNote: [...new Set(legs.map(l => l.invoiceNote?.trim()).filter(Boolean))].join(', '),
     legs: legs.map(l => ({
       key: l.id, id: l.id, dep: l.dep, arr: l.arr,
       offHobbs: l.offBlocks, onHobbs: l.onBlocks, part91: !!l.part91,

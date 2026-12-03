@@ -5,6 +5,7 @@
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest'
 import { render, screen, cleanup, fireEvent } from '@testing-library/react'
 import DutyForm, { type DutyFormState } from '@/components/DutyForm'
+import EditDutyDialog from '@/components/EditDutyDialog'
 import { duty } from '@/lib/test-helpers'
 import type { Entry } from '@/types/entry'
 
@@ -16,7 +17,7 @@ function form(flights: [number, number], extra: Partial<DutyFormState> = {}): Du
   return {
     tailNumber: 'N135AB', entity: 'ACME', crew: 'S',
     showDate: '2026-01-05', showTime: '07:00', relDate: '2026-01-05', relTime: '19:00',
-    showTz: 'UTC', relTz: 'UTC', reason: '',
+    showTz: 'UTC', relTz: 'UTC', reason: '', invoiceOn: false, invoiceNote: '',
     legs: [
       { key: 'a', dep: 'KAPA', arr: 'KCOS', offHobbs: '1000.0', onHobbs: (1000 + flights[0]).toFixed(1), part91: false },
       { key: 'b', dep: 'KCOS', arr: 'KAPA', offHobbs: (1000 + flights[0]).toFixed(1), onHobbs: (1000 + flights[0] + flights[1]).toFixed(1), part91: false },
@@ -113,5 +114,54 @@ describe('Duty entry over 14 hours', () => {
       entries={legs} tz="UTC" editing={legs} onSubmit={onSubmit} onCancel={() => {}} />)
     fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }))
     expect(onSubmit).toHaveBeenCalledTimes(1)
+  })
+})
+
+// Invoice note (added 2026-12-03): free text for the pilot's invoice tool, required while
+// ticked, saved trimmed on one line on every leg of the duty, and left out when not ticked.
+describe('Invoice note on the duty form', () => {
+  const tick = () => fireEvent.click(screen.getByRole('checkbox', { name: /Invoice note/ }))
+  const savedNotes = (onSubmit: ReturnType<typeof vi.fn>) =>
+    (onSubmit.mock.calls.at(-1)![0] as Entry[]).map(l => ('invoiceNote' in l ? l.invoiceNote : 'absent'))
+
+  it('ticked and blank: not saved until a note is entered, then saved on every leg', () => {
+    const { onSubmit, save } = add(form([2.0, 2.0]))
+    expect(screen.queryByLabelText('Invoice note', { selector: 'input' })).toBeNull()
+    tick()
+    fireEvent.change(screen.getByLabelText('Invoice note', { selector: 'input' }), { target: { value: '   ' } })
+    save()
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(screen.getByText('Enter the invoice note, or untick Invoice note.')).toBeTruthy()
+
+    fireEvent.change(screen.getByLabelText('Invoice note', { selector: 'input' }), { target: { value: '  XYZ, ferry ' } })
+    save()
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+    expect(savedNotes(onSubmit)).toEqual(['XYZ, ferry', 'XYZ, ferry'])
+  })
+
+  it('kept to one line of at most 200 characters', () => {
+    const { onSubmit, save } = add(form([2.0, 2.0], { invoiceOn: true, invoiceNote: ' XYZ,\r\nferry ' + 'x'.repeat(300) }))
+    save()
+    const [note] = savedNotes(onSubmit)
+    expect(note).toMatch(/^XYZ, ferry x+$/)
+    expect(note).toHaveLength(200)
+  })
+
+  it('not ticked: no invoiceNote field at all, even with text left in the draft', () => {
+    const { onSubmit, save } = add(form([2.0, 2.0], { invoiceNote: 'XYZ' }))
+    save()
+    expect(savedNotes(onSubmit)).toEqual(['absent', 'absent'])
+  })
+
+  it('editing a duty with a note shows it ticked and filled in; unticking removes it from every leg', () => {
+    const legs = duty('2026-01-05T07:00Z', '2026-01-05T19:00Z', [1.0, 1.5], { tailNumber: 'N135AB', entity: 'ACME', invoiceNote: 'XYZ' })
+    const onSave = vi.fn()
+    render(<EditDutyDialog legs={legs} entries={legs} tz="UTC" onSave={onSave} onClose={() => {}} />)
+    expect(screen.getByRole('checkbox', { name: /Invoice note/ }).getAttribute('aria-checked')).toBe('true')
+    expect((screen.getByLabelText('Invoice note', { selector: 'input' }) as HTMLInputElement).value).toBe('XYZ')
+
+    tick()
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }))
+    expect(savedNotes(onSave)).toEqual(['absent', 'absent'])
   })
 })
