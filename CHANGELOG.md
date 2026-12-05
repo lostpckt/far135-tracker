@@ -5,6 +5,9 @@
 ### Fixed
 - **What's new is easier to read** — each item's title is now bold, sub-points sit indented under their item, and code-style words show in a small typewriter font. Before, the text showed raw asterisks, backticks and dashes.
 
+### Changed
+- **New example text** — the grey examples in the Dep and Arr boxes now read KBOS and KDEN, and the Invoice note box's example is XYZ. Only the examples changed; what you've logged is untouched.
+
 ## 2026-12-03
 
 ### Added
