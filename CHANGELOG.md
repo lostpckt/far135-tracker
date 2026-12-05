@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-05
+
+### Fixed
+- **What's new is easier to read** — each item's title is now bold, sub-points sit indented under their item, and code-style words show in a small typewriter font. Before, the text showed raw asterisks, backticks and dashes.
+
 ## 2026-12-03
 
 ### Added
